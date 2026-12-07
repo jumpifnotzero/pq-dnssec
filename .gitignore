@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+.e2e/
+.pytest_cache/
+.env
+data/
+*.swp
