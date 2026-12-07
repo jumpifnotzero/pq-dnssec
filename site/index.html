@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Does your DNS resolver support post-quantum DNSSEC?</title>
+  <meta name="description" content="Check whether the DNS resolver you use validates ML-DSA, the post-quantum DNSSEC signature algorithm.">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Post-quantum DNSSEC check</p>
+      <h1>Does your DNS resolver validate post-quantum signatures?</h1>
+      <p class="lede">
+        This page tests the DNS resolver your browser uses for support for
+        <strong>ML-DSA-44</strong>, the post-quantum signature algorithm proposed for DNSSEC.
+      </p>
+    </header>
+
+    <section id="result" class="result pending" aria-live="polite">
+      <div class="result-icon" aria-hidden="true"></div>
+      <div>
+        <h2 id="verdict-title">Testing your resolver…</h2>
+        <p id="verdict-text">This takes a few seconds.</p>
+      </div>
+    </section>
+
+    <details id="details">
+      <summary>Test details</summary>
+      <p class="intro">
+        One lookup can't tell you much on its own: a name might fail for reasons that have nothing to do with
+        signatures. So the page runs five tests and reads them together. Controls check that ordinary and large
+        responses are received, so a network problem isn't mistaken for a resolver rejecting a forgery.
+      </p>
+      <table>
+        <thead><tr><th>Test</th><th>What it checks</th><th>Your resolver</th></tr></thead>
+        <tbody id="tests"></tbody>
+      </table>
+    </details>
+
+    <p><button id="rerun" type="button" disabled>Run the test again</button></p>
+
+    <section class="explain">
+      <h2>How this works</h2>
+      <p>
+        Your browser looks up five test names. Each lives in a zone signed a different way.
+        When a resolver validates DNSSEC, it refuses to resolve names whose signatures are broken.
+        Which names resolve therefore shows what your resolver checks.
+      </p>
+      <p>
+        A resolver that doesn't recognise an algorithm treats that zone as unsigned and looks it up anyway.
+        So the real test is a zone with a <em>broken</em> ML-DSA signature: only a resolver that validates
+        ML-DSA refuses to resolve it.
+      </p>
+      <p>
+        ML-DSA signatures are large, about 2.4&nbsp;KB, so the DNS responses involved are around 5&nbsp;KB, several
+        times the usual size. If responses that large never arrive, the forged ML-DSA name fails to resolve for that
+        reason alone, which looks just like a resolver rejecting it. So a control zone, signed with classical RSA but
+        with responses about as large, checks that large responses are received. If it doesn't resolve, the result is
+        reported as inconclusive rather than as ML-DSA support.
+      </p>
+
+      <h2>Things that affect the result</h2>
+      <ul>
+        <li>If your browser uses its own encrypted DNS (“Secure DNS”, DNS over HTTPS), that's the resolver being tested.</li>
+        <li>Some networks retry a failed lookup on a second, non-validating resolver. That shows up as “doesn't validate”.</li>
+        <li>Ad and tracker blockers, VPNs and corporate proxies can block the test addresses.</li>
+      </ul>
+
+      <h2>Learn more</h2>
+      <ul>
+        <li><a href="https://datatracker.ietf.org/doc/draft-westerbaan-dnssec-mldsa/">ML-DSA for DNSSEC</a> (IETF draft, algorithm 18)</li>
+      </ul>
+      <p class="small">No results are stored. The page doesn't use cookies.</p>
+    </section>
+  </main>
+</body>
+</html>
