@@ -1,0 +1,13 @@
+[Unit]
+Description=Build the test zones before Knot starts
+
+[Container]
+Image=pq-zonegen.build
+Exec=build --no-reload
+EnvironmentFile=/etc/pq-dnssec/pq.env
+Environment=DATA_DIR=/data KNOT_SOCKET=/rundir/knot.sock
+Volume=/var/lib/pq-dnssec:/data
+Volume=pq-knot-run.volume:/rundir
+
+[Service]
+Type=oneshot

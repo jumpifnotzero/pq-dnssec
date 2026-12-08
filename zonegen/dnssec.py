@@ -44,8 +44,6 @@ class Key:
     private: object
     flags: int = ZSK_FLAGS
 
-    # --- construction -------------------------------------------------------------------
-
     @classmethod
     def generate(cls, alg: Alg, flags: int = ZSK_FLAGS, rsa_bits: int = DEFAULT_RSA_BITS) -> "Key":
         if alg == Alg.ECDSAP256SHA256:
@@ -62,8 +60,6 @@ class Key:
     def mldsa44_from_seed(cls, seed: bytes, flags: int = ZSK_FLAGS) -> "Key":
         """ML-DSA-44 key from the 32-byte FIPS 204 seed (the draft's private key format)."""
         return cls(Alg.MLDSA44, mldsa.MLDSA44PrivateKey.from_seed_bytes(seed), flags)
-
-    # --- public key / DNSKEY / DS -------------------------------------------------------
 
     def public_key_bytes(self) -> bytes:
         """The DNSKEY 'Public Key' field for this algorithm."""
@@ -90,8 +86,6 @@ class Key:
 
     def ds(self, owner: dns.name.Name | str):
         return dns.dnssec.make_ds(_name(owner), self.dnskey(), "SHA256")
-
-    # --- signing ------------------------------------------------------------------------
 
     def sign_raw(self, data: bytes) -> bytes:
         """The RRSIG 'Signature' field over `data`."""

@@ -1,0 +1,27 @@
+[Unit]
+Description=Caddy: the HTTPS test endpoints
+ConditionPathExists=/var/lib/pq-dnssec/letsencrypt/live/pq/fullchain.pem
+StartLimitIntervalSec=0
+
+[Container]
+ContainerName=pq-caddy
+Image=docker.io/library/caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+EnvironmentFile=/etc/pq-dnssec/pq.env
+Network=host
+Volume=/opt/pq-dnssec/deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+# live/ links into archive/; the rest of letsencrypt/ (the ACME account key) stays out.
+Volume=/var/lib/pq-dnssec/letsencrypt/live:/certs/live:ro
+Volume=/var/lib/pq-dnssec/letsencrypt/archive:/certs/archive:ro
+Tmpfs=/config
+Tmpfs=/data
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+AddCapability=CAP_NET_BIND_SERVICE
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

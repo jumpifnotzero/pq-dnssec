@@ -60,7 +60,7 @@ class Resolver:
     port: int = 53  # inside the container
 
 
-BUILT_IMAGES = {  # images we build from Alpine packages (multi-arch, current versions)
+BUILT_IMAGES = {  # built locally from Alpine packages
     "localhost/pq-e2e-unbound": "Containerfile.unbound",
     "localhost/pq-e2e-bind": "Containerfile.bind",
 }

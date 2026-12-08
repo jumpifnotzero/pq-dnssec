@@ -1,0 +1,3 @@
+# Knot's control socket and timers database, shared with zonegen and knot-exporter.
+[Volume]
+VolumeName=pq-knot-run

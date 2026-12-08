@@ -18,7 +18,7 @@ from .fsutil import write_atomic
 from .keystore import KeySpec, ZoneKeys, has_matching, load_or_create
 from .zone import ZoneSpec, build
 
-SIZE_TOLERANCE = 0.10  # RSA responses must be within 10% of the ML-DSA ones ("ballpark")
+SIZE_TOLERANCE = 0.10
 
 
 def sizes_close(mldsa: int, rsa: int) -> bool:

@@ -5,3 +5,6 @@ __pycache__/
 .env
 data/
 *.swp
+.DS_Store
+.ansible/
+*.retry

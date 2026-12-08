@@ -1,0 +1,16 @@
+[Unit]
+Description=Renew the test endpoints' certificate
+
+[Container]
+Image=pq-zonegen.build
+Exec=certs renew
+EnvironmentFile=/etc/pq-dnssec/pq.env
+Environment=DATA_DIR=/data KNOT_SOCKET=/rundir/knot.sock
+# Host network: to query Knot on 127.0.0.1 when publishing ACME tokens.
+Network=host
+Volume=/var/lib/pq-dnssec:/data
+Volume=pq-knot-run.volume:/rundir
+
+[Service]
+Type=oneshot
+ExecStartPost=/usr/bin/systemctl try-restart pq-caddy.service

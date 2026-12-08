@@ -1,0 +1,25 @@
+# Test endpoints: any https://<nonce>.<test>.t.<site>/ returns an empty 204.
+# Certificates come from certbot (zonegen certs); pq-certs restarts Caddy after a renewal.
+{
+	auto_https off
+	admin off
+	servers {
+		metrics
+		protocols h1 h2 # no HTTP/3: UDP 443 isn't open
+	}
+}
+
+http://127.0.0.1:9180 {
+	bind 127.0.0.1
+	metrics
+}
+
+https://*.ok-ecdsa.t.{$SITE}, https://*.bad-ecdsa.t.{$SITE}, https://*.ok-rsa-big.t.{$SITE}, https://*.ok-mldsa.t.{$SITE}, https://*.bad-mldsa.t.{$SITE} {
+	tls /certs/live/pq/fullchain.pem /certs/live/pq/privkey.pem
+	header {
+		Access-Control-Allow-Origin *
+		Cache-Control no-store
+		-Server
+	}
+	respond 204
+}

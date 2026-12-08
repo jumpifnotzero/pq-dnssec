@@ -98,7 +98,11 @@ const DEMO = {
   "timed-out": { "ok-ecdsa": R, "bad-ecdsa": F, "ok-rsa-big": R, "ok-mldsa": R, "bad-mldsa": T },
   "cannot-test": { "ok-ecdsa": F, "bad-ecdsa": F, "ok-rsa-big": F, "ok-mldsa": F, "bad-mldsa": F },
 };
-const demo = new URLSearchParams(location.search).get("demo");
+// ?demo= and ?base= work only when the page is served locally, so a crafted link to the real site
+// can't show a made-up verdict.
+const LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const params = new URLSearchParams(location.search);
+const demo = LOCAL && Object.hasOwn(DEMO, params.get("demo") ?? "") ? params.get("demo") : null;
 
 async function demoProbe(label) {
   const outcome = DEMO[demo][label];
@@ -107,12 +111,9 @@ async function demoProbe(label) {
   return { outcome, ms };
 }
 
-// ?base=<domain> points the tests at another deployment, but only when the page itself is served
-// locally: on the real site it would let a crafted link show a verdict from someone else's DNS.
 function testBase() {
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-  const override = new URLSearchParams(location.search).get("base");
-  return local && override ? override : `t.${location.hostname}`;
+  const override = params.get("base");
+  return LOCAL && override ? override : `t.${location.hostname}`;
 }
 
 function newNonce() {
@@ -138,11 +139,10 @@ async function probe(url) {
   return { outcome, ms: Math.round(performance.now() - start) };
 }
 
-// One test, retried with a fresh name if it times out.
 async function runTest(label, base) {
   let r;
   for (let attempt = 1; attempt <= MAX_TRIES; attempt++) {
-    r = DEMO[demo] ? await demoProbe(label) : await probe(`https://${newNonce()}.${label}.${base}/`);
+    r = demo ? await demoProbe(label) : await probe(`https://${newNonce()}.${label}.${base}/`);
     if (r.outcome !== "timeout") break;
     if (attempt < MAX_TRIES) showRetrying(label, attempt + 1);
   }
@@ -226,7 +226,6 @@ async function run() {
   const base = testBase();
   const rounds = [await runRound(base)];
   let key = decide(rounds);
-  // An ML-DSA headline rests on a single name failing, so check it holds with fresh names first.
   while (needsConfirmation(key) && rounds.length < CONFIRM_ROUNDS) {
     showProgress(`Checking the result again with fresh names (${rounds.length + 1} of ${CONFIRM_ROUNDS})…`);
     rounds.push(await runRound(base));
@@ -240,7 +239,7 @@ async function run() {
   button.disabled = false;
 }
 
-if (DEMO[demo]) {
+if (demo) {
   const note = document.createElement("p");
   note.className = "demo-note";
   note.textContent = `Demo mode: simulated “${demo}” results, no real test.`;

@@ -78,7 +78,7 @@ def build(spec: ZoneSpec, inception: int, expiration: int) -> dns.zone.Zone:
     for r in rrsets:
         zone.find_rdataset(r.name, r.rdtype, create=True).update(r)
         if r.name in delegated and r.rdtype == dns.rdatatype.NS:
-            continue  # delegation NS is not authoritative, so not signed
+            continue
         signers = spec.ksks if r.rdtype == dns.rdatatype.DNSKEY else spec.zsks
         sigs = [sign_rrset(r, k, o, inception, expiration) for k in signers]
         if spec.break_wildcard and r.name == wild and r.rdtype in (dns.rdatatype.A, dns.rdatatype.AAAA):

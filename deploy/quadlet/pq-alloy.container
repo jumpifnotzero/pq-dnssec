@@ -1,0 +1,28 @@
+[Unit]
+Description=Grafana Alloy: push metrics to Grafana Cloud
+ConditionPathExists=/etc/pq-dnssec/alloy.env
+StartLimitIntervalSec=0
+
+[Container]
+ContainerName=pq-alloy
+Image=docker.io/grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+Exec=run --storage.path=/var/lib/alloy --server.http.listen-addr=127.0.0.1:12345 /etc/alloy/config.alloy
+EnvironmentFile=/etc/pq-dnssec/alloy.env
+# Host network: to scrape the exporters on 127.0.0.1.
+Network=host
+Volume=/opt/pq-dnssec/deploy/alloy/config.alloy:/etc/alloy/config.alloy:ro
+Volume=/proc:/host/proc:ro
+Volume=/sys:/host/sys:ro
+Volume=pq-alloy-data.volume:/var/lib/alloy:U
+# Not root: it sees the host's /proc, and root there could read other containers' files.
+User=65534
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

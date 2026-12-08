@@ -1,0 +1,24 @@
+[Unit]
+Description=Knot DNS: the authoritative server for t.<site>
+# Wants, not Requires: if a rebuild fails, Knot still serves the zones already on disk.
+Wants=pq-zonegen-init.service
+After=pq-zonegen-init.service
+StartLimitIntervalSec=0
+
+[Container]
+ContainerName=pq-knot
+Image=docker.io/cznic/knot:v3.6.2@sha256:174b0fcb24c6c3bc5065c9d1ce46b588eec607a5f32bc40ff0cda60150f00bd9
+Exec=knotd -c /data/knot/knot.conf
+# Host network: real client addresses for rate limiting, and no UDP proxying.
+Network=host
+Volume=/var/lib/pq-dnssec/knot:/data/knot:ro
+Volume=pq-knot-run.volume:/rundir
+ReadOnly=true
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

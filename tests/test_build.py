@@ -20,7 +20,7 @@ from zonegen.config import TESTS, Settings
 from zonegen.dnssec import Alg, verify_mldsa44
 
 NOW = int(time.time())
-CLOCK_SKEW = 3600  # signatures start this long before the build, for validators with slow clocks
+CLOCK_SKEW = 3600  # build.py's inception offset
 
 
 def no_published_ds(settings):
@@ -121,7 +121,7 @@ def test_parent_has_a_ds_for_every_ksk(settings, built, t):
     assert set(rrset(parent, child.origin, dns.rdatatype.DS)) == {dns.dnssec.make_ds(child.origin, k, "SHA256") for k in ksks}
     assert {k.algorithm for k in ksks} == {t.alg}
     assert validates(parent, child.origin, dns.rdatatype.DS)
-    assert parent.get_rdataset(child.origin, dns.rdatatype.RRSIG, dns.rdatatype.NS) is None  # NS unsigned
+    assert parent.get_rdataset(child.origin, dns.rdatatype.RRSIG, dns.rdatatype.NS) is None
 
 
 @pytest.mark.parametrize("t", TESTS, ids=lambda t: t.label)

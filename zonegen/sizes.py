@@ -1,8 +1,7 @@
-"""Simulate an authoritative server's DNSSEC response from a built zone, to measure its size.
+"""Simulate an authoritative DNSSEC response from a built zone, to measure its size.
 
-It mirrors what Knot returned in the spike: the answer with its RRSIGs, plus the covering NSEC
-and its RRSIG for wildcard answers, with EDNS and DO set. The end-to-end test checks the real
-sizes from Knot.
+The answer and its RRSIGs, plus the covering NSEC and its RRSIG for wildcard answers, with EDNS
+and DO set. tests/e2e checks the real sizes from Knot.
 """
 
 from __future__ import annotations

@@ -20,7 +20,7 @@ from . import knot
 from .build import acme_records, build_all, write
 from .config import TESTS, Settings
 from .dnsquery import query
-from .fsutil import write_atomic
+from .fsutil import locked, write_atomic
 
 
 def _save(settings: Settings, records: dict[str, list[str]]) -> None:
@@ -51,14 +51,16 @@ def hook(settings: Settings, action: str) -> None:
     domain = os.environ["CERTBOT_DOMAIN"].removeprefix("*.").rstrip(".")
     value = os.environ["CERTBOT_VALIDATION"]
     name = dns.name.from_text(f"_acme-challenge.{domain}.").to_text()
-    records = acme_records(settings)
-    values = records.setdefault(name, [])
-    if action == "add" and value not in values:
-        values.append(value)
-    elif action == "del" and value in values:
-        values.remove(value)
-    _save(settings, records)
-    if _rebuild(settings):
+    with locked(settings.lock_file):
+        records = acme_records(settings)
+        values = records.setdefault(name, [])
+        if action == "add" and value not in values:
+            values.append(value)
+        elif action == "del" and value in values:
+            values.remove(value)
+        _save(settings, records)
+        reloaded = _rebuild(settings)
+    if reloaded:
         _wait_visible(settings, name, value, present=(action == "add"))
 
 
@@ -66,19 +68,35 @@ def cert_domains(settings: Settings) -> list[str]:
     return [f"*.{settings.zone_name(t.label).to_text(omit_final_dot=True)}" for t in TESTS]
 
 
+CERT_NAME = "pq"
+STAGING_SERVER = "acme-staging-v02.api.letsencrypt.org"
+
+
+def _existing_is_staging(settings: Settings) -> bool | None:
+    """Whether the stored certificate came from Let's Encrypt's staging server (None: no certificate)."""
+    conf = settings.letsencrypt_dir / "renewal" / f"{CERT_NAME}.conf"
+    return STAGING_SERVER in conf.read_text() if conf.exists() else None
+
+
 def certbot(settings: Settings, mode: str, staging: bool = False) -> None:
+    """issue: get the certificate (replacing one from the other server, staging vs real); renew: renew if due."""
     base = ["certbot", "--config-dir", str(settings.letsencrypt_dir),
             "--work-dir", str(settings.data_dir / "certbot-work"), "--logs-dir", str(settings.data_dir / "certbot-logs"),
             "--non-interactive"]
-    if mode == "issue":
-        cmd = base + ["certonly", "--manual", "--preferred-challenges", "dns", "--cert-name", "pq",
-                      "--manual-auth-hook", "zonegen acme-hook add", "--manual-cleanup-hook", "zonegen acme-hook del",
-                      "--agree-tos", "--key-type", "ecdsa"]
-        cmd += ["-m", settings.acme_email] if settings.acme_email else ["--register-unsafely-without-email"]
-        for d in cert_domains(settings):
-            cmd += ["-d", d]
-    else:
-        cmd = base + ["renew"]
+    if mode == "renew":
+        subprocess.run(base + ["renew"], check=True)
+        return
+
+    existing = _existing_is_staging(settings)
+    if existing is not None and existing != staging:
+        print(f"certs: replacing the {'staging' if existing else 'real'} certificate")
+        subprocess.run(base + ["delete", "--cert-name", CERT_NAME], check=True)
+    cmd = base + ["certonly", "--manual", "--preferred-challenges", "dns", "--cert-name", CERT_NAME,
+                  "--manual-auth-hook", "zonegen acme-hook add", "--manual-cleanup-hook", "zonegen acme-hook del",
+                  "--agree-tos", "--key-type", "ecdsa", "--keep-until-expiring"]
+    cmd += ["-m", settings.acme_email] if settings.acme_email else ["--register-unsafely-without-email"]
+    for d in cert_domains(settings):
+        cmd += ["-d", d]
     if staging:
         cmd.append("--staging")
     subprocess.run(cmd, check=True)

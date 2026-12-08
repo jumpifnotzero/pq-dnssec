@@ -15,6 +15,7 @@ import sys
 from . import acme, knot
 from .build import build_all, sizes_close, write
 from .config import Settings
+from .fsutil import locked
 
 
 def _print_sizes(report) -> bool:
@@ -44,16 +45,19 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings.from_env()
 
     if args.cmd == "build":
-        result = build_all(settings)
-        write(settings, result)
+        with locked(settings.lock_file):
+            result = build_all(settings)
+            write(settings, result)
         print(f"wrote {len(result.zones)} zones to {settings.zones_dir}")
-        sizes_ok = _print_sizes(result.size_report)
+        if not _print_sizes(result.size_report):
+            print("WARNING: the RSA control no longer matches ML-DSA sizes; see `zonegen sizes`")
         if not args.no_reload:
             knot.reload(settings)
-        return 0 if sizes_ok else 2
+        return 0
 
     if args.cmd == "records":
-        result = build_all(settings)
+        with locked(settings.lock_file):
+            result = build_all(settings)
         ips = [("A", a) for a in settings.ipv4] + [("AAAA", a) for a in settings.ipv6]
         print("Add these at the DNS provider for the parent domain:\n")
         for t, ip in ips:
@@ -64,7 +68,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "sizes":
-        return 0 if _print_sizes(build_all(settings).size_report) else 2
+        with locked(settings.lock_file):
+            result = build_all(settings)
+        return 0 if _print_sizes(result.size_report) else 2
 
     if args.cmd == "certs":
         acme.certbot(settings, args.mode, staging=args.staging)

@@ -1,0 +1,22 @@
+[Unit]
+Description=Knot metrics for Alloy
+After=pq-knot.service
+StartLimitIntervalSec=0
+
+[Container]
+Image=pq-zonegen.build
+Entrypoint=knot-exporter
+Exec=--knot-socket-path /rundir/knot.sock --web-listen-addr 127.0.0.1 --web-listen-port 9433
+Network=host
+Volume=pq-knot-run.volume:/rundir
+User=knot
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

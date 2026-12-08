@@ -1,0 +1,277 @@
+# Sets up the server from scratch, and deploys every change after that. Safe to re-run: each step
+# only changes what differs. From the repo root:
+#
+#   uvx --from ansible-core ansible-playbook -i ansible/inventory.yml ansible/site.yml
+#
+# Options (-e name=value):
+#   version=<branch|commit>   what to deploy (default: main, as pushed to GitHub)
+#   issue_cert=true           get the HTTPS certificate (needs the delegation at the parent domain to be live)
+#   cert_staging=false        ...from Let's Encrypt's real server instead of staging
+#
+# Grafana Cloud credentials, if any, are read from ~/.config/pq-dnssec/grafana.env on this machine
+# (GRAFANA_PROM_URL, GRAFANA_PROM_USER, GRAFANA_PROM_TOKEN) and copied to the server for Alloy only.
+
+- name: PQ-DNSSEC checker server
+  hosts: checker
+  vars:
+    version: main
+    issue_cert: false
+    cert_staging: true
+    repo_url: https://github.com/jumpifnotzero/pq-dnssec.git
+    grafana_env: "{{ lookup('env', 'HOME') }}/.config/pq-dnssec/grafana.env"
+
+  handlers:
+    - name: Reload sshd
+      ansible.builtin.systemd_service: {name: ssh, state: reloaded}
+
+  tasks:
+    # --- Base system ------------------------------------------------------------------------
+
+    - name: Packages
+      ansible.builtin.apt:
+        name: [podman, git, unattended-upgrades]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Automatic security updates
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+        mode: "0644"
+
+    # sshd takes the first value it reads, so this must sort before e.g. 50-cloud-init.conf.
+    - name: SSH logins by key only
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-pq-dnssec.conf
+        content: |
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin prohibit-password
+        mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
+      notify: Reload sshd
+
+    - name: Remove the old name of that file
+      ansible.builtin.file: {path: /etc/ssh/sshd_config.d/50-pq-dnssec.conf, state: absent}
+      notify: Reload sshd
+
+    - name: Apply the SSH settings now
+      ansible.builtin.meta: flush_handlers
+
+    - name: SSH settings in effect
+      ansible.builtin.command: sshd -T
+      register: sshd
+      changed_when: false
+      failed_when: >-
+        'passwordauthentication no' not in sshd.stdout_lines or
+        'kbdinteractiveauthentication no' not in sshd.stdout_lines
+
+    - name: The addresses every test name points at (the server's own, unless set in the inventory)
+      ansible.builtin.set_fact:
+        test_ipv4: "{{ target_ipv4 | default(ansible_facts.default_ipv4.address | default('')) }}"
+        test_ipv6: "{{ target_ipv6 | default(ansible_facts.default_ipv6.address | default('')) }}"
+
+    - name: The server has a public address
+      ansible.builtin.assert:
+        that: test_ipv4 | length > 0 or test_ipv6 | length > 0
+        fail_msg: No address found on the server; set target_ipv4 / target_ipv6 in the inventory
+        quiet: true
+
+    # --- Port 53 for Knot --------------------------------------------------------------------
+
+    - name: Check for systemd-resolved
+      ansible.builtin.service_facts:
+
+    - name: Free port 53 from systemd-resolved, keeping the server's own DNS working
+      when: ansible_facts.services['systemd-resolved.service'].state | default('') == 'running'
+      block:
+        - name: Turn off resolved's local listener
+          ansible.builtin.copy:
+            dest: /etc/systemd/resolved.conf.d/no-stub.conf
+            content: "[Resolve]\nDNSStubListener=no\n"
+            mode: "0644"
+          register: resolved_conf
+        - name: Point resolv.conf at the upstream resolvers, not the listener
+          ansible.builtin.file:
+            src: /run/systemd/resolve/resolv.conf
+            dest: /etc/resolv.conf
+            state: link
+            force: true
+        - name: Restart resolved now, before checking port 53  # noqa: no-handler
+          ansible.builtin.systemd_service: {name: systemd-resolved, state: restarted}
+          when: resolved_conf.changed
+
+    - name: Nothing else listens on port 53
+      ansible.builtin.command: ss -Hlnp 'sport = :53'
+      register: port53
+      changed_when: false
+      failed_when: port53.stdout_lines | reject('search', '"knotd"') | list | length > 0
+
+    # --- The app -----------------------------------------------------------------------------
+
+    - name: Check out the repo
+      ansible.builtin.git:
+        repo: "{{ repo_url }}"
+        dest: /opt/pq-dnssec
+        version: "{{ version }}"
+        force: true
+      register: repo
+
+    - name: Settings and data folders (root only)
+      ansible.builtin.file: {path: "{{ item }}", state: directory, mode: "0700"}
+      loop: [/etc/pq-dnssec, /var/lib/pq-dnssec]
+
+    - name: Settings
+      ansible.builtin.template:
+        src: templates/pq.env.j2
+        dest: /etc/pq-dnssec/pq.env
+        mode: "0600"
+      register: settings
+
+    - name: Look for Grafana Cloud credentials on this machine
+      ansible.builtin.stat: {path: "{{ grafana_env }}"}
+      delegate_to: localhost
+      register: grafana
+
+    - name: Grafana Cloud credentials, for Alloy only
+      ansible.builtin.copy:
+        src: "{{ grafana_env }}"
+        dest: /etc/pq-dnssec/alloy.env
+        mode: "0600"
+      when: grafana.stat.exists
+      no_log: true
+      register: alloy_env
+
+    - name: A `zonegen` command for the server, with the same settings and data as the Quadlet units
+      ansible.builtin.copy:
+        dest: /usr/local/bin/zonegen
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Installed by ansible/site.yml. E.g. zonegen sizes, zonegen records.
+          # PQ_DATA=<dir> runs it against another copy of the data (see README: Key management).
+          exec podman run --rm --network host --env-file /etc/pq-dnssec/pq.env \
+            -e DATA_DIR=/data -e KNOT_SOCKET=/rundir/knot.sock ${ALLOW_NEW_PARENT_KEYS:+-e ALLOW_NEW_PARENT_KEYS} \
+            -v "${PQ_DATA:-/var/lib/pq-dnssec}":/data -v pq-knot-run:/rundir localhost/pq-zonegen "$@"
+
+    - name: Find the Quadlet units in the checkout
+      ansible.builtin.find:
+        paths: /opt/pq-dnssec/deploy/quadlet
+        patterns: ["*.container", "*.volume", "*.build"]
+      register: quadlets
+
+    - name: The checkout has the deployment files
+      ansible.builtin.assert:
+        that: quadlets.matched > 0
+        fail_msg: "No Quadlet units in the checkout of '{{ version }}': is the commit pushed to GitHub?"
+        quiet: true
+
+    - name: Install the Quadlet units
+      ansible.builtin.copy:
+        src: "{{ item.path }}"
+        dest: /etc/containers/systemd/
+        remote_src: true
+        mode: "0644"
+      loop: "{{ quadlets.files }}"
+      loop_control: {label: "{{ item.path | basename }}"}
+      register: units
+
+    - name: Find the timers in the checkout
+      ansible.builtin.find: {paths: /opt/pq-dnssec/deploy/systemd, patterns: ["pq-*.timer"]}
+      register: timer_files
+
+    - name: Install the timers
+      ansible.builtin.copy:
+        src: "{{ item.path }}"
+        dest: /etc/systemd/system/
+        remote_src: true
+        mode: "0644"
+      loop: "{{ timer_files.files }}"
+      loop_control: {label: "{{ item.path | basename }}"}
+      register: timers
+
+    - name: Reload systemd
+      ansible.builtin.systemd_service: {daemon_reload: true}
+      when: units.changed or timers.changed
+
+    # Every run, so a run that failed after the checkout can't leave an old image behind (cached: seconds).
+    - name: Build the zonegen image
+      ansible.builtin.systemd_service: {name: pq-zonegen-build, state: restarted}
+      changed_when: false
+
+    - name: Remove old zonegen images
+      ansible.builtin.command: podman image prune --force
+      register: prune
+      changed_when: prune.stdout | length > 0
+
+    # --- DNS ---------------------------------------------------------------------------------
+
+    - name: Start Knot (builds the zones first if needed)
+      ansible.builtin.systemd_service:
+        name: pq-knot
+        state: "{{ 'restarted' if units.changed else 'started' }}"
+
+    - name: Rebuild and re-sign the zones; reload Knot
+      ansible.builtin.systemd_service: {name: pq-zonegen, state: started}
+
+    - name: Knot answers for t.{{ site }}
+      ansible.builtin.command: podman exec pq-knot kdig @127.0.0.1 +short +norec t.{{ site }} SOA
+      register: soa
+      until: soa.stdout | length > 0
+      retries: 15
+      delay: 2
+      changed_when: false
+
+    - name: Nothing else listens on port 53, now Knot is running
+      ansible.builtin.command: ss -Hlnp 'sport = :53'
+      register: port53
+      changed_when: false
+      failed_when: port53.stdout_lines | reject('search', '"knotd"') | list | length > 0
+
+    # --- HTTPS -------------------------------------------------------------------------------
+
+    - name: Get the certificate
+      ansible.builtin.command: "zonegen certs issue {{ '--staging' if cert_staging | bool else '' }}"
+      when: issue_cert | bool
+      register: cert
+      changed_when: "'not yet due for renewal' not in cert.stdout"
+
+    - name: Check for a certificate
+      ansible.builtin.stat: {path: /var/lib/pq-dnssec/letsencrypt/live/pq/fullchain.pem}
+      register: cert_present
+
+    - name: Start Caddy
+      ansible.builtin.systemd_service:
+        name: pq-caddy
+        state: "{{ 'restarted' if (units.changed or repo.changed or cert.changed | default(false)) else 'started' }}"
+      when: cert_present.stat.exists
+
+    # --- Metrics and timers ------------------------------------------------------------------
+
+    - name: Start knot-exporter
+      ansible.builtin.systemd_service:
+        name: pq-knot-exporter
+        state: "{{ 'restarted' if (units.changed or repo.changed) else 'started' }}"
+
+    - name: Start Alloy
+      ansible.builtin.systemd_service:
+        name: pq-alloy
+        state: "{{ 'restarted' if (units.changed or repo.changed or alloy_env.changed) else 'started' }}"
+      when: grafana.stat.exists
+
+    - name: Timers for re-signing and certificate renewal
+      ansible.builtin.systemd_service: {name: "{{ item }}", enabled: true, state: started}
+      loop: [pq-zonegen.timer, pq-certs.timer]
+
+    # --- Report ------------------------------------------------------------------------------
+
+    - name: Records for the parent domain
+      ansible.builtin.command: zonegen records
+      register: records
+      changed_when: false
+
+    - name: Show them, and the addresses the test names point at
+      ansible.builtin.debug:
+        msg: "{{ records.stdout_lines + ['', 'Test names point at: ' ~ ([test_ipv4, test_ipv6] | select | join(', '))] }}"

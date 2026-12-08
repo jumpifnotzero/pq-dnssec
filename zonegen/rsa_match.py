@@ -44,7 +44,7 @@ def solve(signer_len_mldsa: int, signer_len_rsa: int) -> RsaProfile:
     rrsig_rr = RR_FIXED + RRSIG_FIXED
     dnskey_rr = RR_FIXED + DNSKEY_FIXED
 
-    # Each signed RRset carries one RRSIG per ZSK; ML-DSA carries one 2420-byte RRSIG.
+    # Four ZSK RRSIGs should total about one ML-DSA RRSIG.
     target_sigs = rrsig_rr + signer_len_mldsa + MLDSA44_SIG
     zsk = _closest(ZSK_COUNT, target_sigs, lambda m: rrsig_rr + signer_len_rsa + m)
 

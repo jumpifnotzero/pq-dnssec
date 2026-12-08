@@ -1,0 +1,4 @@
+[Build]
+ImageTag=localhost/pq-zonegen
+SetWorkingDirectory=/opt/pq-dnssec
+File=deploy/Containerfile

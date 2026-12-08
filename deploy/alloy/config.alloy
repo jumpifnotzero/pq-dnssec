@@ -1,0 +1,36 @@
+// Grafana Alloy: scrape Knot (via knot-exporter), Caddy and host metrics; push to Grafana Cloud.
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_PROM_URL")
+    basic_auth {
+      username = sys.env("GRAFANA_PROM_USER")
+      password = sys.env("GRAFANA_PROM_TOKEN")
+    }
+  }
+}
+
+prometheus.scrape "knot" {
+  targets         = [{"__address__" = "127.0.0.1:9433", "job" = "knot"}]
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.scrape "caddy" {
+  targets         = [{"__address__" = "127.0.0.1:9180", "job" = "caddy"}]
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+// Only /proc and /sys are mounted, so filesystem metrics would describe the container, not the host.
+prometheus.exporter.unix "host" {
+  procfs_path        = "/host/proc"
+  sysfs_path         = "/host/sys"
+  disable_collectors = ["filesystem"]
+}
+
+prometheus.scrape "host" {
+  targets         = prometheus.exporter.unix.host.targets
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}

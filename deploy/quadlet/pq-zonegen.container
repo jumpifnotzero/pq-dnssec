@@ -1,0 +1,13 @@
+[Unit]
+Description=Rebuild and re-sign the test zones; reload Knot
+
+[Container]
+Image=pq-zonegen.build
+Exec=build
+EnvironmentFile=/etc/pq-dnssec/pq.env
+Environment=DATA_DIR=/data KNOT_SOCKET=/rundir/knot.sock
+Volume=/var/lib/pq-dnssec:/data
+Volume=pq-knot-run.volume:/rundir
+
+[Service]
+Type=oneshot

@@ -47,9 +47,6 @@ def draft():
     }
 
 
-# --- ML-DSA-44 vs the draft --------------------------------------------------------------
-
-
 def test_seed_is_00_to_1f(draft):
     assert draft["seed"] == bytes(range(32))
 
@@ -93,9 +90,6 @@ def test_our_mldsa_rrsig_verifies(draft):
     # Same header fields as the draft's RRSIG; only the (hedged) signature differs.
     assert rrsig.replace(signature=b"") == draft["rrsig"].replace(signature=b"")
     verify_mldsa44(draft["mx"], rrsig, draft["dnskey"])
-
-
-# --- ECDSA / RSA cross-checked with dnspython -------------------------------------------
 
 
 @pytest.mark.parametrize(

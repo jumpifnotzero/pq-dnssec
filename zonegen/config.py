@@ -27,7 +27,7 @@ class TestZone:
         return not (self.broken and self.alg != Alg.MLDSA44)
 
 
-# Order is the order shown on the page.
+# Must match TESTS in site/verdict.js (checked by tests/test_verdict.py).
 TESTS: list[TestZone] = [
     TestZone("ok-ecdsa", Alg.ECDSAP256SHA256),
     TestZone("bad-ecdsa", Alg.ECDSAP256SHA256, broken=True),
@@ -78,8 +78,6 @@ class Settings:
             raise SystemExit("set TARGET_IPV4 and/or TARGET_IPV6")
         return s
 
-    # Names --------------------------------------------------------------------------------
-
     @property
     def parent(self) -> dns.name.Name:
         return dns.name.from_text(f"t.{self.site}.")
@@ -90,8 +88,6 @@ class Settings:
     @property
     def nameserver(self) -> str:
         return f"{self.ns_name}."
-
-    # Paths --------------------------------------------------------------------------------
 
     @property
     def keys_dir(self) -> Path:
@@ -105,6 +101,10 @@ class Settings:
     @property
     def zones_dir(self) -> Path:
         return self.knot_dir / "zones"
+
+    @property
+    def lock_file(self) -> Path:
+        return self.data_dir / "build.lock"
 
     @property
     def acme_file(self) -> Path:

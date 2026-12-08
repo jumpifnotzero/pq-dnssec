@@ -83,7 +83,7 @@ def _generate(specs: list[KeySpec]) -> list[Key]:
 
 
 def has_matching(keys_dir: Path, name: str, specs: list[KeySpec]) -> bool:
-    """True if stored keys for `name` exist and match `specs` (so load_or_create won't generate new ones)."""
+    """True if stored keys for `name` exist and match `specs` ."""
     path = keys_dir / f"{name}.json"
     return path.exists() and [_decode(d)[0] for d in json.loads(path.read_text())] == specs
 

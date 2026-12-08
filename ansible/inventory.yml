@@ -1,0 +1,17 @@
+# The servers and their public settings. Nothing secret goes here.
+# Set target_ipv4 / target_ipv6 only if a server's public addresses aren't on its interface (e.g. NAT).
+# One server for now: a second would need to run Knot as a secondary, not a copy of this setup.
+all:
+  children:
+    checker:
+      hosts:
+        pq-dnssec-1:                        # Hetzner, Helsinki
+          ansible_host: ns-pq.jumpifnotzero.com
+      vars:
+        ansible_user: root
+        ansible_python_interpreter: /usr/bin/python3
+        ansible_pipelining: true
+
+        site: pq.jumpifnotzero.com          # the page (Cloudflare Pages); the tests live under t.<site>
+        ns_name: ns-pq.jumpifnotzero.com    # the DNS server's name at the parent domain, outside t.<site>
+        acme_email: ""                      # optional: contact address for the Let's Encrypt account

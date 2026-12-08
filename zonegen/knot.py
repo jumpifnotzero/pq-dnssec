@@ -12,19 +12,27 @@ CONF = """\
 server:
     listen: [ {listen} ]
     rundir: /rundir
-    udp-max-payload: 1232        # DNS Flag Day 2020: larger answers truncate and retry over TCP
+    user: knot:knot              # after binding port 53
+    udp-max-payload: 1232        # DNS Flag Day 2020 value
 
 control:
     listen: {socket}
 
 database:
-    storage: /var/lib/knot
+    storage: /rundir             # timers database, next to the socket; owned by the knot user
 
 log:
   - target: stdout
     server: info
     zone: info
     control: warning             # knot-exporter talks to the control socket every minute
+
+# Against reflection attacks. Over the limit, every 2nd answer is truncated (slip), so real
+# resolvers retry over TCP.
+mod-rrl:
+  - id: default
+    rate-limit: 50               # answers per second per client network
+    slip: 2
 
 mod-stats:
   - id: default
@@ -50,6 +58,7 @@ template:
     zonefile-load: whole
     journal-content: none
     module: mod-stats/default
+    global-module: mod-rrl/default
 
 zone:
 {zones}
@@ -71,7 +80,7 @@ def conf_path(settings: Settings) -> Path:
 
 
 def reload(settings: Settings) -> bool:
-    """Tell a running Knot to reload its config and changed zones. False if Knot isn't reachable."""
+    """Tell a running Knot to reload its config and changed zones. False if there's no control socket."""
     if not settings.knot_socket.exists():
         print(f"knot: no control socket at {settings.knot_socket}; skipping reload")
         return False
